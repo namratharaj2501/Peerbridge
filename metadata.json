@@ -1,0 +1,6 @@
+{
+  "name": "PeerBridge",
+  "description": "Multi-college student networking, senior-junior mentorship, campus events hub, academic doubt-solving, and thank-you rewards platform.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
