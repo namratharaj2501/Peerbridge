@@ -164,15 +164,15 @@ Include:
 2. A clear step-by-step explanation in plain language.
 3. Concrete examples, formulas, or clean code/syntax where applicable.
 4. A short practical tip or common mistake to avoid.
-Keep the total response concise (around 120–240 words) and easy to read.`;
+Keep the total response concise (around 100–160 words) and easy to read.`;
 
   const prompt = `Subject: ${doubt.subject} (${doubt.semester || '1st Semester'})
 Question Title: ${doubt.title}
 Student Doubt: ${doubt.body}`;
 
   const attempts: Array<{ model: string; level: ThinkingLevel }> = [
-    { model: 'gemini-4-hydrogen', level: ThinkingLevel.LOW },
     { model: 'gemini-3.1-flash-lite', level: ThinkingLevel.MINIMAL },
+    { model: 'gemini-4-hydrogen', level: ThinkingLevel.LOW },
   ];
 
   let lastError: unknown = null;
@@ -193,8 +193,13 @@ Student Doubt: ${doubt.body}`;
     } catch (err) {
       lastError = err;
       const msg = err instanceof Error ? err.message : String(err ?? '');
-      const isQuotaOrRate = msg.includes('429') || msg.includes('RESOURCE_EXHAUSTED') || msg.includes('503');
-      if (!isQuotaOrRate) {
+      const isRetryable =
+        msg.includes('429') ||
+        msg.includes('RESOURCE_EXHAUSTED') ||
+        msg.includes('503') ||
+        msg.includes('404') ||
+        msg.includes('NOT_FOUND');
+      if (!isRetryable) {
         throw new Error(extractGeminiErrorMessage(err));
       }
     }

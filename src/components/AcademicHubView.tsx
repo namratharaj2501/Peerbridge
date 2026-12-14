@@ -88,9 +88,12 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
   const [notice, setNotice] = useState('');
   const [error, setError] = useState('');
 
-  const loadTabData = async (targetTab: HubTab = activeTabRef.current) => {
-    setLoading(true);
-    setError('');
+  const loadTabData = async (
+    targetTab: HubTab = activeTabRef.current,
+    options: { silent?: boolean; preserveStatus?: boolean } = {}
+  ) => {
+    if (!options.silent) setLoading(true);
+    if (!options.preserveStatus) setError('');
     try {
       if (targetTab === 'ask' || targetTab === 'my_doubts' || targetTab === 'doubts_for_me') {
         const apiTab = targetTab === 'ask' ? 'all' : targetTab;
@@ -109,14 +112,14 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
     } catch (err) {
       setError(err instanceof Error ? err.message : 'Unable to load Academic Hub.');
     } finally {
-      setLoading(false);
+      if (!options.silent) setLoading(false);
     }
   };
 
   const loadCurrentTab = () => loadTabData(activeTabRef.current);
 
   useEffect(() => {
-    loadTabData(tab);
+    loadTabData(tab, { preserveStatus: true });
   }, [tab]);
 
   const triggerAutoAnswer = async (doubtId: string, senior: MatchedSenior) => {
@@ -131,14 +134,16 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
       if (elapsed < minTypingDelayMs) {
         await new Promise((resolve) => setTimeout(resolve, minTypingDelayMs - elapsed));
       }
+      setError('');
       setNotice(
         `${resolvedSenior.fullName} (${resolvedSenior.academicYear}, ${resolvedSenior.department}) answered your doubt!`
       );
     } catch (err) {
+      setNotice('');
       setError(
         err instanceof Error
           ? err.message
-          : 'Could not generate automatic senior answer right now.'
+          : 'Could not generate automatic senior answer right now. Click Get Senior Answer to retry.'
       );
     } finally {
       setTypingDoubts((prev) => {
@@ -146,7 +151,7 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
         delete next[doubtId];
         return next;
       });
-      await loadTabData(activeTabRef.current);
+      await loadTabData(activeTabRef.current, { silent: true, preserveStatus: true });
     }
   };
 
@@ -163,6 +168,19 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
         method: 'POST',
         body: JSON.stringify({ subject, semester, title, body, skills, scope }),
       });
+
+      const optimisticDoubt: DoubtItem = {
+        ...res.doubt,
+        author_name: user.fullName,
+        author_role: user.role,
+        author_college: user.collegeName,
+        author_dept: user.department,
+        author_verified: user.verificationStatus,
+        skills,
+        answers: [],
+      };
+      setDoubts((prev) => [optimisticDoubt, ...prev.filter((d) => d.id !== optimisticDoubt.id)]);
+
       setSubject('');
       setTitle('');
       setBody('');
@@ -171,7 +189,7 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
       if (res.matchedSenior && res.doubt?.id) {
         setTypingDoubts((prev) => ({ ...prev, [res.doubt.id]: res.matchedSenior! }));
         setNotice(
-          `Matched with ${res.matchedSenior.fullName} (${res.matchedSenior.academicYear}, ${res.matchedSenior.department}). Generating a clear answer...`
+          `Matched with ${res.matchedSenior.fullName} (${res.matchedSenior.academicYear}, ${res.matchedSenior.department}). Typing an answer...`
         );
         void triggerAutoAnswer(res.doubt.id, res.matchedSenior);
       } else {
@@ -179,7 +197,7 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
       }
 
       if (tab === 'my_doubts') {
-        await loadTabData('my_doubts');
+        await loadTabData('my_doubts', { silent: true, preserveStatus: true });
       } else {
         setTab('my_doubts');
       }
@@ -708,7 +726,7 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
 
           <div className="lg:col-span-7 space-y-4">
             <h2 className="font-display text-lg font-bold text-slate-900">Recent Campus &amp; Inter-College Doubts</h2>
-            {loading ? (
+            {loading && doubts.length === 0 ? (
               <div className="h-40 bg-white border border-slate-200 rounded-xl animate-pulse" />
             ) : doubts.length === 0 ? (
               <div className="bg-white border border-slate-200 rounded-xl p-8 text-center text-sm text-slate-500">
@@ -722,21 +740,25 @@ export const AcademicHubView: React.FC<AcademicHubViewProps> = ({ user, onUserRe
       )}
 
       {/* MY DOUBTS / DOUBTS FOR ME */}
-      {(tab === 'my_doubts' || tab === 'doubts_for_me') && (
-        <div className="space-y-4">
-          {loading ? (
-            <div className="h-40 bg-white border border-slate-200 rounded-xl animate-pulse" />
-          ) : doubts.length === 0 ? (
-            <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
-              {tab === 'my_doubts'
-                ? 'You have not asked any doubts yet.'
-                : 'No open doubts matched right now. Check Ask a Doubt to view all questions.'}
-            </div>
-          ) : (
-            doubts.map(renderDoubtCard)
-          )}
-        </div>
-      )}
+      {(tab === 'my_doubts' || tab === 'doubts_for_me') && (() => {
+        const visibleDoubts =
+          tab === 'my_doubts' ? doubts.filter((d) => d.author_id === user.id) : doubts;
+        return (
+          <div className="space-y-4">
+            {loading && visibleDoubts.length === 0 ? (
+              <div className="h-40 bg-white border border-slate-200 rounded-xl animate-pulse" />
+            ) : visibleDoubts.length === 0 ? (
+              <div className="bg-white border border-slate-200 rounded-xl p-10 text-center text-sm text-slate-500">
+                {tab === 'my_doubts'
+                  ? 'You have not asked any doubts yet.'
+                  : 'No open doubts matched right now. Check Ask a Doubt to view all questions.'}
+              </div>
+            ) : (
+              visibleDoubts.map(renderDoubtCard)
+            )}
+          </div>
+        );
+      })()}
 
       {/* SAVED ANSWERS */}
       {tab === 'saved' && (
